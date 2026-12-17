@@ -495,9 +495,35 @@ main.pager.dragging .page,main.pager.dragging .page *{user-select:none;-webkit-u
 .hx-presets button:active{background:#FFF1EC;border-color:var(--peach)}
 .hx-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:11px}
 .hx-foot .hint{font-size:11.5px;color:var(--muted);font-weight:700}
-.tmap{display:flex;flex-direction:column}
-.tmap-d{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:800;color:var(--muted);margin:10px 0 2px}
-.tmap-d::after{content:'';flex:1;height:1px;background:var(--line)}
+/* 홈 건강 카드: 같은 시간에 적은 기록은 한 줄에 모아 칩으로 나열 */
+.tl-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0 2px;padding-top:11px;border-top:1px dashed var(--line)}
+.tl-head b{font-size:13px;font-weight:800;color:var(--ink2)}
+.tl-head .tl-cnt{font-size:11.5px;color:var(--muted);font-weight:700;margin-left:3px}
+.tl-list{display:flex;flex-direction:column}
+.tl-row{display:flex;align-items:flex-start;gap:9px;padding:9px 0;border-bottom:1px dashed var(--line)}
+.tl-row:last-child{border-bottom:0}
+.tl-items{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:6px}
+.tl-chip{
+  display:inline-flex;align-items:center;gap:2px;max-width:100%;
+  background:#FBF4E9;border:1.5px solid transparent;border-radius:999px;
+  padding:2px 2px 2px 8px;font-size:12.5px;font-weight:800;color:var(--ink2);
+}
+.tl-chip .tl-ic{font-size:13px;line-height:1}
+.tl-chip b{font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}
+.tl-chip i{font-style:normal;font-size:10.5px;font-weight:800;color:#B7A896;margin-left:3px}
+.tl-chip.tm.hot{background:#FFE8E3;color:#C4533A}
+.tl-chip.tm.warm{background:#FFF3DC;color:#A8812A}
+.tl-chip.tm.ok{background:#E7F5EC;color:#3F7F60}
+.tl-chip.md.on{background:#F1FAF4;border-color:#D6EEDF;color:#3F7F60}
+.tl-chip.md:not(.on){color:#8A7A66}
+.tl-chip.sy.on{background:#FFF1EC;border-color:var(--peach);color:#C4533A}
+.tl-chip.sy.off{background:#F4F1FB;color:#8A82AE}
+.tl-chip.sy.off b{text-decoration:line-through;text-decoration-thickness:1.5px}
+.tl-tog{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;font-weight:800;color:inherit;padding:2px}
+.tl-x{flex:0 0 auto;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:11px;color:#D08C7E;opacity:.65}
+.tl-x:active{background:#F7EEE2;opacity:1}
+.tl-adds{display:flex;gap:6px;flex:0 0 auto}
+.tl-adds .hx-add{min-height:32px;padding:0 9px;font-size:12.5px}
 
 /* ---------- modal ---------- */
 #modalRoot{position:fixed;inset:0;z-index:90;display:none}
@@ -1267,6 +1293,17 @@ function healthTimeline(mid, date){
   out.sort(timeSort);
   return out;
 }
+/* 시간이 같은 기록(체온·복용약·증상)을 한 묶음으로 모읍니다. */
+function healthTimeGroups(mid, date){
+  var groups = [];
+  healthTimeline(mid, date).forEach(function(it){
+    var key = it.t || '--:--';
+    var g = groups.length ? groups[groups.length - 1] : null;
+    if (!g || g.t !== key){ g = { t: key, items: [] }; groups.push(g); }
+    g.items.push(it);
+  });
+  return groups;
+}
 function nightDay(date){
   return (state.night && state.night[date]) || {};
 }
@@ -1416,64 +1453,61 @@ function schedRow(s, withDel){
     + '</div>';
 }
 
-/* ---- 홈: 건강 폴더 (아이별 증상·복용약·열체크) ---- */
+/* ---- 홈: 건강 폴더 (오늘 기록을 시간순으로, 같은 시간은 한 줄에) ---- */
+function healthChipHtml(it, mid, date){
+  var x = '<button class="tl-x" data-act="healthDel" data-mid="'+mid+'" data-date="'+date+'" data-kind="'+it.kind+'" data-id="'+it.id+'" aria-label="이 기록 지우기">✕</button>';
+  if (it.kind === 'temp'){
+    return '<span class="tl-chip tm '+tempLevel(it.v)+'">'
+      + '<span class="tl-ic">🌡️</span><b>'+it.v+'°</b>'+x+'</span>';
+  }
+  if (it.kind === 'med'){
+    var on = !!it.done;
+    return '<span class="tl-chip md'+(on?' on':'')+'">'
+      + '<button class="tl-tog" data-act="healthToggle" data-mid="'+mid+'" data-date="'+date+'" data-kind="med" data-id="'+it.id+'"'
+      +   ' aria-label="'+esc(it.name)+' 복용 체크">'
+      +   '<span class="tl-ic">'+(on?'💊':'⏳')+'</span><b>'+esc(it.name)+'</b>'+(on?'':'<i>아직</i>')
+      + '</button>'+x+'</span>';
+  }
+  var sy = it.on !== false;
+  return '<span class="tl-chip sy '+(sy?'on':'off')+'">'
+    + '<button class="tl-tog" data-act="healthToggle" data-mid="'+mid+'" data-date="'+date+'" data-kind="sym" data-id="'+it.id+'"'
+    +   ' aria-label="'+esc(it.name)+' 증상 상태 바꾸기" aria-pressed="'+(sy?'true':'false')+'">'
+    +   '<span class="tl-ic">'+(it.emoji||'🤒')+'</span><b>'+esc(it.name)+'</b>'+(sy?'':'<i>좋아짐</i>')
+    + '</button>'+x+'</span>';
+}
+
+function healthTimelineGroupsHtml(mid, date){
+  var groups = healthTimeGroups(mid, date);
+  if (!groups.length) return '<p class="empty sm">이 날짜에 적은 건강 기록이 없어요</p>';
+  return '<div class="tl-list">' + groups.map(function(g){
+    return '<div class="tl-row"><span class="hx-time">'+esc(g.t)+'</span>'
+      + '<div class="tl-items">'+ g.items.map(function(it){ return healthChipHtml(it, mid, date); }).join('') +'</div></div>';
+  }).join('') + '</div>';
+}
+
 function healthCard(){
   var mid = state.ui.healthMember || fallbackKid();
   var m = memberById(mid) || firstKidMember();
   var date = today();
-  var d = healthPeek(mid, date);
   var lt = latestTemp(mid, date);
-  var lm = lastMed(mid, date);
-  var temps = d.temp.slice().sort(timeSort);
-  var meds = d.med.slice().sort(timeSort);
-  var syms = d.sym.slice().sort(timeSort);
-  var activeSyms = syms.filter(function(s){ return s.on; });
-
-  var tempChips = temps.length
-    ? temps.slice(-5).map(function(t){
-        return '<span class="hx-chip '+tempLevel(t.v)+'">'+t.v+'°<span class="t">'+esc(t.t||'')+'</span></span>';
-      }).join('')
-    : '<span class="empty sm">아직 열체크 기록이 없어요</span>';
-
-  var medRows = meds.length
-    ? meds.slice(-3).map(function(it){
-        var on = !!it.done;
-        return '<div class="hx-item">'
-          + '<button class="ck'+(on?' on':'')+'" data-act="healthToggle" data-mid="'+mid+'" data-date="'+date+'" data-kind="med" data-id="'+it.id+'"'
-          +   ' aria-label="'+esc(it.name)+' 복용 체크">'+(on?'✓':'')+'</button>'
-          + '<span class="hx-name'+(on?'':' off')+'">'+esc(it.name)+'</span>'
-          + '<span class="hx-time">'+esc(it.t||'--:--')+'</span>'
-          + '</div>';
-      }).join('')
-    : '<p class="empty sm">아직 복용약 기록이 없어요</p>';
-
-  var symChips = syms.length
-    ? syms.map(function(s){
-        return '<button class="hx-chip '+(s.on?'on':'off')+'" data-act="healthToggle" data-mid="'+mid+'" data-date="'+date+'" data-kind="sym" data-id="'+s.id+'"'
-          + ' aria-pressed="'+(s.on?'true':'false')+'">'
-          + (s.emoji||'🤒')+' '+esc(s.name)+(s.t?'<span class="t">'+esc(s.t)+'</span>':'')+'</button>';
-      }).join('')
-    : '<span class="empty sm">오늘 적은 증상이 없어요</span>';
+  var cnt = healthCount(mid, date);
 
   return '<div class="card health">'
     + '<div class="card-h">'
-    +   '<div><h2>🩺 건강</h2><p class="sub">증상·복용약·열체크를 오늘 날짜로 바로 적어요</p></div>'
+    +   '<div><h2>🩺 건강</h2><p class="sub">오늘 적은 열체크·복용약·증상을 시간순으로</p></div>'
     +   (lt ? '<div class="temp-big '+tempLevel(lt.v)+'">'+lt.v+'°<small>'+esc(lt.t||'')+'</small></div>'
           : '<div class="temp-big">--<small>°</small></div>')
     + '</div>'
     + whoTabs('health')
-    + '<div class="hx-row"><span class="hx-ic">🌡️</span><div class="hx-b"><b>열체크</b><small>'
-    +   (lt ? '마지막 '+esc(lt.t||'')+' · '+lt.v+'°' : '체온을 적어 두면 흐름이 보여요')+'</small></div>'
-    +   '<button class="hx-add" data-act="healthAdd" data-kind="temp" data-mid="'+mid+'">＋ 기록</button></div>'
-    + '<div class="hx-chips">'+tempChips+'</div>'
-    + '<div class="hx-row"><span class="hx-ic">💊</span><div class="hx-b"><b>복용약</b><small>'
-    +   (meds.length ? meds.length+'건 · 마지막 '+esc(lm.t||'')+' '+esc(lm.name) : '먹인 약과 시간을 남겨요')+'</small></div>'
-    +   '<button class="hx-add" data-act="healthAdd" data-kind="med" data-mid="'+mid+'">＋ 기록</button></div>'
-    + medRows
-    + '<div class="hx-row" style="margin-top:7px"><span class="hx-ic">🤒</span><div class="hx-b"><b>증상</b><small>'
-    +   (activeSyms.length ? activeSyms.map(function(s){ return esc(s.name); }).join(' · ') : '지금 있는 증상을 눌러 표시해요')+'</small></div>'
-    +   '<button class="hx-add" data-act="healthAdd" data-kind="sym" data-mid="'+mid+'">＋ 추가</button></div>'
-    + '<div class="hx-chips">'+symChips+'</div>'
+    + '<div class="tl-head"><b>🕒 오늘 기록<span class="tl-cnt">'+cnt+'건</span></b>'
+    +   (cnt ? '<button class="btn ghost sm" data-act="healthClear" data-mid="'+mid+'" data-date="'+date+'">전체 지우기</button>' : '')+'</div>'
+    + healthTimelineGroupsHtml(mid, date)
+    + '<div class="hx-foot" style="margin-top:6px"><span class="hint">같은 시간 기록은 한 줄에 모았어요</span>'
+    +   '<span class="tl-adds">'
+    +     '<button class="hx-add" data-act="healthAdd" data-kind="temp" data-mid="'+mid+'" aria-label="열체크 기록 추가">🌡️ ＋</button>'
+    +     '<button class="hx-add" data-act="healthAdd" data-kind="med" data-mid="'+mid+'" aria-label="복용약 기록 추가">💊 ＋</button>'
+    +     '<button class="hx-add" data-act="healthAdd" data-kind="sym" data-mid="'+mid+'" aria-label="증상 추가">🤒 ＋</button>'
+    +   '</span></div>'
     + '<div class="hx-foot"><span class="hint">'+esc(m.name)+' · '+kdate(date)+' '+WD[parseYmd(date).getDay()]+'요일</span>'
     +   '<button class="btn ghost sm" data-act="goHealth" data-mid="'+mid+'">자세히 →</button></div>'
     + '</div>';
@@ -1935,22 +1969,6 @@ function healthSymRows(mid, date){
   }).join('');
 }
 
-function healthTimelineHtml(mid, date){
-  var list = healthTimeline(mid, date);
-  if (!list.length) return '<p class="empty">이 날짜에 적은 건강 기록이 없어요</p>';
-  return '<div class="tmap">' + list.map(function(it){
-    var ic, txt;
-    if (it.kind === 'temp'){ ic = '🌡️'; txt = tempValueHtml(it.v) + ' 체온'; }
-    else if (it.kind === 'med'){ ic = '💊'; txt = esc(it.name) + (it.done ? '' : ' <span style="color:#B7A896">· 아직 안 먹음</span>'); }
-    else { ic = it.emoji || '🤒'; txt = esc(it.name) + (it.on ? '' : ' <span style="color:#8A82AE">· 좋아짐</span>'); }
-    return '<div class="hx-item">'
-      + '<span class="hx-time">'+esc(it.t || '--:--')+'</span>'
-      + '<span class="hx-name">'+ic+' '+txt+'</span>'
-      + '<span class="row-tools"><button class="t-btn del" data-act="healthDel" data-mid="'+mid+'" data-date="'+date+'" data-kind="'+it.kind+'" data-id="'+it.id+'" aria-label="기록 삭제">✕</button></span>'
-      + '</div>';
-  }).join('') + '</div>';
-}
-
 function healthPresetHtml(mid, date){
   return '<div class="hx-presets">' + HEALTH_SYMPTOM_PRESETS.map(function(s){
     return '<button data-act="healthQuickSym" data-mid="'+mid+'" data-date="'+date+'" data-name="'+esc(s.name)+'" data-emoji="'+s.emoji+'">'
@@ -1984,7 +2002,10 @@ function renderHealth(){
     +     '<span class="hx-chip">💊 마지막 '+(lm ? esc(lm.name)+' '+(lm.t||'') : '–')+'</span>'
     +     '<span class="hx-chip '+(activeSyms.length ? 'on' : 'ok')+'">🤒 증상 '+(activeSyms.length ? activeSyms.length+'개' : '없음')+'</span>'
     +   '</div>'
-    +   '<p class="sub" style="font-size:11.5px">‹ › 로 지난 날 기록도 보고 고칠 수 있어요.</p>'
+    +   '<div class="hx-foot" style="margin-top:2px">'
+    +     '<span class="sub" style="font-size:11.5px">'+(isToday ? '‹ › 로 지난 날 기록도 보고 고칠 수 있어요.' : '지난 날짜를 보고 있어요.')+'</span>'
+    +     (healthCount(mid, date) ? '<button class="btn ghost sm" data-act="healthClear" data-mid="'+mid+'" data-date="'+date+'">전체 지우기</button>' : '')
+    +   '</div>'
     + '</div>'
 
     /* 열체크 */
@@ -2022,14 +2043,6 @@ function renderHealth(){
     +     '<input class="in-name" type="text" maxlength="24" id="hSymName" placeholder="증상 직접 적기" aria-label="증상">'
     +     '<button class="btn sm" data-act="healthSave" data-kind="sym" data-mid="'+mid+'" data-date="'+date+'">추가</button>'
     +   '</div>'
-    + '</div>'
-
-    /* 타임라인 */
-    + '<div class="card">'
-    +   '<div class="card-h"><div><h2>🕒 '+kdate(date)+' 기록</h2><p class="sub">시간순으로 한눈에</p></div>'
-    +     (healthCount(mid, date) ? '<button class="btn ghost sm" data-act="healthClear" data-mid="'+mid+'" data-date="'+date+'">전체 지우기</button>' : '')+'</div>'
-    +   healthTimelineHtml(mid, date)
-    +   (isToday ? '' : '<p class="sub" style="margin-top:8px;font-size:11.5px">지난 날짜를 보고 있어요. 기록을 더하려면 위 입력란을 쓰세요.</p>')
     + '</div>';
 }
 
