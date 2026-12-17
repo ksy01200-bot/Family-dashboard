@@ -830,7 +830,7 @@ function dated(date, start, end, title, members, note){
    처음 여는 기기(빈 localStorage)는 개인정보 0건인 빈 상태로 시작하고,
    설정(⚙️) → 📥 데이터 가져오기 로 집에서 내보낸 JSON 을 불러오면 모든 내용이 복원됩니다.
    이미 기록이 저장된 기기는 그 기록을 그대로 이어서 쓰고, 새 시드 일정만 migrateSeeds() 가 더합니다. */
-var SEED_VERSION = 14;
+var SEED_VERSION = 15;
 
 function defaultMembers(){
   return DEFAULT_MEMBERS.map(function(m){ return Object.assign({}, m); });
@@ -1153,6 +1153,22 @@ function migrateSeeds(st){
        이번 주차 키만 채워 둡니다 — 다음 월요일부터 지난주 체크분이 비워집니다. */
     if (!isYmd(st.shopWeek)) st.shopWeek = shopWeekKey();
   }
+  if (from < 15){
+    /* v15: 엄마(mom)의 'krs' 일정은 2026-12-17 까지로 끝냅니다 (12-18 부터는 달력에 나오지 않음).
+       공개 주소에 올라가는 파일이라 이름은 쓰지 않고 id(w_36)와 'krs' 로만 찾습니다. */
+    if (!Array.isArray(st.schedules)) st.schedules = [];
+    var endsOn = '2026-12-17';
+    st.schedules = st.schedules.filter(function(s){
+      if (!s || typeof s !== 'object') return false;
+      var momKrs = (Array.isArray(s.members) && s.members.indexOf('mom') >= 0
+                    && String(s.title || '').toLowerCase().indexOf('krs') >= 0);
+      if (!(momKrs || s.id === 'w_36')) return true;
+      if (s.kind === 'weekly'){ s.untilDate = endsOn; return true; }
+      /* 12-18 이후 단건 일정은 지웁니다. 이미 지난 날짜의 기록은 그대로 둡니다. */
+      if (s.kind === 'date' && String(s.date || '') >= '2026-12-18') return false;
+      return true;
+    });
+  }
   return true;
 }
 
@@ -1195,7 +1211,12 @@ function save(){
 function schedulesForDate(dateStr){
   var d = parseYmd(dateStr), idx = wdIdx(d);
   return state.schedules.filter(function(s){
-    return s.kind === 'weekly' ? Number(s.day) === idx : s.date === dateStr;
+    if (s.kind !== 'weekly') return s.date === dateStr;
+    if (Number(s.day) !== idx) return false;
+    /* 매주 반복 일정도 시작일(fromDate)·종료일(untilDate)이 있으면 그 기간에만 보입니다. */
+    if (s.fromDate && dateStr < s.fromDate) return false;
+    if (s.untilDate && dateStr > s.untilDate) return false;
+    return true;
   }).slice().sort(function(a,b){
     var x = a.start || '99:99', y = b.start || '99:99';
     return x < y ? -1 : (x > y ? 1 : 0);
