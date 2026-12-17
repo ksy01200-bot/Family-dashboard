@@ -830,7 +830,7 @@ function dated(date, start, end, title, members, note){
    처음 여는 기기(빈 localStorage)는 개인정보 0건인 빈 상태로 시작하고,
    설정(⚙️) → 📥 데이터 가져오기 로 집에서 내보낸 JSON 을 불러오면 모든 내용이 복원됩니다.
    이미 기록이 저장된 기기는 그 기록을 그대로 이어서 쓰고, 새 시드 일정만 migrateSeeds() 가 더합니다. */
-var SEED_VERSION = 13;
+var SEED_VERSION = 14;
 
 function defaultMembers(){
   return DEFAULT_MEMBERS.map(function(m){ return Object.assign({}, m); });
@@ -869,6 +869,9 @@ function newSeedsV12(){
 function studySeed(){ return emptyKidMap(); }
 function prepSeed(){ return emptyKidMap(); }
 function shoppingSeed(){ return []; }
+/* v14: 장보기 카드가 주(월~일) 단위로 새로고침됩니다.
+   state.shopWeek 에 그 주 월요일 날짜(YYYY-MM-DD)를 저장하고, 새 주가 시작되면
+   지난주에 체크한 항목만 비우고 아직 사지 않은 항목은 이어 갑니다. */
 
 function defaultState(){
   var study = studySeed(), prep = prepSeed(), morning = {}, night = {}, rewards = {};
@@ -887,6 +890,7 @@ function defaultState(){
     nightSteps: defaultNightSteps(),
     schedules: [],
     shopping: [],
+    shopWeek: shopWeekKey(),
     health: emptyHealthMap(),
     agendas: [],
     agendaChecks: {},
@@ -1073,6 +1077,8 @@ function normalize(src){
     it.done = !!it.done;
   });
   out.shopping = out.shopping.filter(function(it){ return it && it.title; });
+  /* 장보기 주차 키 — 값이 없거나 깨졌으면 이번 주 월요일 날짜로 채웁니다(기록은 건드리지 않음). */
+  out.shopWeek = isYmd(src.shopWeek) ? String(src.shopWeek) : d.shopWeek;
   if (!out.agendaChecks || typeof out.agendaChecks !== 'object') out.agendaChecks = {};
   if (!out.celebrated || typeof out.celebrated !== 'object') out.celebrated = {};
 
@@ -1141,6 +1147,11 @@ function migrateSeeds(st){
       sd.id = uid('d');
       st.schedules.push(sd);
     });
+  }
+  if (from < 14){
+    /* v14: 장보기를 주 단위로 새로고침합니다. 기존 목록(완료·미완료 모두)은 그대로 두고
+       이번 주차 키만 채워 둡니다 — 다음 월요일부터 지난주 체크분이 비워집니다. */
+    if (!isYmd(st.shopWeek)) st.shopWeek = shopWeekKey();
   }
   return true;
 }
@@ -1634,6 +1645,55 @@ function removeShoppingItem(id){
   if (state.shopping.length !== before) save();
 }
 
+/* ---- 장보기 주차 (월요일~일요일) ----
+   주차 키는 그 주 월요일 날짜(YYYY-MM-DD)입니다. 예) 2026-12-17(목) → 2026-12-14(월)
+   새 주(월요일 0시 이후)가 오면 지난주에 체크한(산) 항목만 비우고,
+   아직 사지 않은 항목은 그대로 두어 이번 주에 이어서 장봅니다. */
+function isYmd(s){ return /^\d{4}-\d{2}-\d{2}$/.test(String(s == null ? '' : s)); }
+function weekStartOf(dateStr){
+  var d = parseYmd(dateStr || today());
+  var idx = wdIdx(d);                          /* 월=1 … 일=7 */
+  return ymd(new Date(d.getFullYear(), d.getMonth(), d.getDate() - (idx - 1)));
+}
+function shopWeekKey(){ return weekStartOf(today()); }
+/* 이번 주 범위 표시 — 예) 12/14(월)~12/20(일) */
+function shopWeekLabel(key){
+  var start = isYmd(key) ? String(key) : shopWeekKey();
+  var end = shiftDate(start, 6);
+  var a = parseYmd(start), b = parseYmd(end);
+  function md(x){ return (x.getMonth()+1)+'/'+x.getDate(); }
+  return md(a) + '(' + WD[a.getDay()] + ')~' + md(b) + '(' + WD[b.getDay()] + ')';
+}
+/* 저장된 주차 키를 오늘 주차로 맞춥니다. 새 주로 넘어왔으면 지난주 체크분을 비웁니다.
+   (시계가 뒤로 간 경우처럼 이전 주차가 들어오면 기록은 그대로 두고 키만 맞춥니다)
+   반환값: 비운 항목 수 */
+function shopWeekSync(silent){
+  if (!Array.isArray(state.shopping)) state.shopping = [];
+  var key = shopWeekKey();
+  var stored = isYmd(state.shopWeek) ? String(state.shopWeek) : '';
+  if (stored === key) return 0;
+  var cleared = 0;
+  if (stored && key > stored){
+    var before = state.shopping.length;
+    state.shopping = state.shopping.filter(function(it){ return !(it && it.done); });
+    cleared = before - state.shopping.length;
+  }
+  state.shopWeek = key;
+  save();
+  if (cleared && !silent && typeof toast === 'function'){
+    toast('새 주가 시작됐어요 · 지난주 산 장보기 ' + cleared + '개를 비웠어요');
+  }
+  return cleared;
+}
+/* 앱을 열어 둔 상태에서 주가 바뀌었는지 확인 (30초마다 · 화면으로 돌아올 때) */
+function checkShopWeekTick(){
+  if (!state) return;
+  var key = shopWeekKey();
+  if ((isYmd(state.shopWeek) ? String(state.shopWeek) : '') === key) return;
+  shopWeekSync(false);
+  renderAll();
+}
+
 function shoppingRow(it){
   var on = !!it.done;
   return '<div class="row'+(on?' on':'')+'">'
@@ -1655,7 +1715,7 @@ function shoppingCard(){
     : '<p class="empty">살 것을 적어 두면 여기서 바로 체크할 수 있어요</p>';
   return '<div class="card">'
     + '<div class="card-h"><div><h2>🛒 살 것 · 장보기</h2>'
-    +   '<p class="sub">사고 나면 콕! 체크한 것은 아래로 내려가요</p></div>'
+    +   '<p class="sub">이번 주 '+esc(shopWeekLabel(state.shopWeek))+' · 월요일마다 새로 시작해요</p></div>'
     +   '<div class="cnt">'+todo.length+'<span>개 남음</span></div></div>'
     + body
     + '<div class="add-inline"><input id="shopIn" type="text" maxlength="40" placeholder="살 것 적기 (예: 우유)">'
@@ -1788,10 +1848,16 @@ function schoolCountdownCard(){
 }
 
 /* 1초마다 숫자만 다시 칠합니다 (카드를 새로 그리지 않아 화면이 깜빡이지 않습니다) */
+var lastDayFlip = '';
 function paintSchool(){
   var rows = el('cdRows');
   if (!rows) return;
-  if (rows.getAttribute('data-date') !== today()) { renderHome(); return; }   /* 자정을 넘겼다면 새로 그리기 */
+  var day = today();
+  if (rows.getAttribute('data-date') !== day){
+    /* 자정을 넘겼다면 새로 그리기 — 그리기 도중 다시 들어와도 같은 날짜는 한 번만 */
+    if (lastDayFlip !== day) { lastDayFlip = day; renderHome(); }
+    return;
+  }
   var now = clockNow();
   var nowEl = el('cdNow');
   if (nowEl) nowEl.textContent = '지금 ' + ampmTime(pad2(now.getHours())+':'+pad2(now.getMinutes())) + ':' + pad2(now.getSeconds());
@@ -3202,6 +3268,8 @@ function initLock(){
 /* ---------- 15. 시작 ---------- */
 function boot(){
   state.ui.tab = 'home';   /* 앱을 열면 항상 홈(아침 화면)부터 시작합니다 */
+  /* 장보기: 열 때 한 번 주차를 맞추고(새 주면 지난주 체크분 비우기), 열어 둔 동안에도 확인합니다 */
+  shopWeekSync(true);
   initLock();
   initPager();
   renderAll();
@@ -3209,8 +3277,10 @@ function boot(){
   loadWeather();
   /* 등교 카운트다운: 1초마다 갱신, 탭으로 돌아왔을 때도 바로 맞추기 */
   setInterval(paintSchool, 1000);
+  /* 장보기 주차: 30초마다 확인 — 월요일 0시를 넘기면 화면을 새로 그립니다 */
+  setInterval(checkShopWeekTick, 30000);
   document.addEventListener('visibilitychange', function(){
-    if (!document.hidden) paintSchool();
+    if (!document.hidden) { checkShopWeekTick(); paintSchool(); }
   });
 }
 if (document.readyState === 'loading') {
