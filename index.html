@@ -1504,9 +1504,9 @@ function healthCard(){
     + healthTimelineGroupsHtml(mid, date)
     + '<div class="hx-foot" style="margin-top:6px"><span class="hint">같은 시간 기록은 한 줄에 모았어요</span>'
     +   '<span class="tl-adds">'
-    +     '<button class="hx-add" data-act="healthAdd" data-kind="temp" data-mid="'+mid+'" aria-label="열체크 기록 추가">🌡️ ＋</button>'
-    +     '<button class="hx-add" data-act="healthAdd" data-kind="med" data-mid="'+mid+'" aria-label="복용약 기록 추가">💊 ＋</button>'
-    +     '<button class="hx-add" data-act="healthAdd" data-kind="sym" data-mid="'+mid+'" aria-label="증상 추가">🤒 ＋</button>'
+    +     '<button class="hx-add" data-act="healthAdd" data-kind="temp" data-mid="'+mid+'" aria-label="열체크 기록 추가">＋ 체온</button>'
+    +     '<button class="hx-add" data-act="healthAdd" data-kind="med" data-mid="'+mid+'" aria-label="복용약 기록 추가">＋ 복용약</button>'
+    +     '<button class="hx-add" data-act="healthAdd" data-kind="sym" data-mid="'+mid+'" aria-label="증상 추가">＋ 증상</button>'
     +   '</span></div>'
     + '<div class="hx-foot"><span class="hint">'+esc(m.name)+' · '+kdate(date)+' '+WD[parseYmd(date).getDay()]+'요일</span>'
     +   '<button class="btn ghost sm" data-act="goHealth" data-mid="'+mid+'">자세히 →</button></div>'
